@@ -2303,6 +2303,13 @@
     hCam = new THREE.PerspectiveCamera(holoFOV, 1, 0.4, 6000);
     hGroup = new THREE.Group();
     hScene.add(hGroup);
+    hScene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    var hKey = new THREE.DirectionalLight(0xfff0d6, 0.9);
+    hKey.position.set(0.5, 1, 0.8);
+    hScene.add(hKey);
+    var hRim = new THREE.DirectionalLight(0x63d8ff, 0.55);
+    hRim.position.set(-0.6, 0.25, -0.85);
+    hScene.add(hRim);
   }
 
   function holoClear(){
@@ -2367,6 +2374,47 @@
     return t;
   }
 
+  function brickTex(){
+    var c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    var g = c.getContext('2d');
+    g.fillStyle = '#dfc38c'; g.fillRect(0, 0, 256, 256);
+    var rows = 8, rh = 256 / rows, bw = 256 / 4;
+    for (var r = 0; r < rows; r++){
+      var off = (r % 2) ? bw / 2 : 0;
+      for (var k = -1; k < 5; k++){
+        var x = k * bw + off;
+        var sh = 0.9 + Math.random() * 0.16;
+        g.fillStyle = 'rgb(' + Math.round(228 * sh) + ',' + Math.round(200 * sh) + ',' + Math.round(148 * sh) + ')';
+        g.fillRect(x + 1.5, r * rh + 1.5, bw - 3, rh - 3);
+        g.fillStyle = 'rgba(255,255,255,.06)';
+        g.fillRect(x + 1.5, r * rh + 1.5, bw - 3, 2);
+        g.fillStyle = 'rgba(120,96,60,.10)';
+        g.fillRect(x + 1.5, r * rh + rh - 4, bw - 3, 2.5);
+      }
+    }
+    var t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    return t;
+  }
+  function tileTex(){
+    var c = document.createElement('canvas'); c.width = 128; c.height = 128;
+    var g = c.getContext('2d');
+    g.fillStyle = '#7e3022'; g.fillRect(0, 0, 128, 128);
+    for (var r = 0; r < 7; r++){
+      for (var k = -1; k < 9; k++){
+        var x = k * 16 + (r % 2 ? 8 : 0), y = r * 19;
+        var sh = 0.88 + Math.random() * 0.2;
+        g.fillStyle = 'rgb(' + Math.round(186 * sh) + ',' + Math.round(76 * sh) + ',' + Math.round(50 * sh) + ')';
+        g.beginPath(); g.ellipse(x + 8, y + 9.5, 8.4, 10.5, 0, 0, Math.PI * 2); g.fill();
+      }
+    }
+    var t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    return t;
+  }
+
   function holoBuild3D(bi){
     holoClear();
     var b = D.buildings[bi];
@@ -2398,6 +2446,7 @@
       }
     }
     holoRad = Math.max(rad, span * 0.5);
+
     var floors = floorsOf(b.id);
     var height = H;
     var floorH = height / floors;
@@ -2418,15 +2467,112 @@
                nx: s.nx, nz: s.nz };
     }
 
-    /* --- ground: grid, rings, glowing footprint --- */
+    /* --- walls: the real footprint, in warm brick --- */
+    var brick = brickTex(), tile = tileTex();
+    var TS = 6.0;
+    var wallPos = [], wallUv = [], wallNor = [];
+    function wallQuads(pts, y0, y1){
+      for (var q = 0; q < pts.length; q++){
+        var pa = pts[q], pb = pts[(q + 1) % pts.length];
+        var ax = pa[0] - cx, az = pa[1] - cz, bx = pb[0] - cx, bz = pb[1] - cz;
+        var ddx = bx - ax, ddz = bz - az;
+        var dl = Math.sqrt(ddx * ddx + ddz * ddz);
+        if (dl < 0.01) continue;
+        var vnx = ddz / dl, vnz = -ddx / dl;
+        if (((ax + bx) / 2) * vnx + ((az + bz) / 2) * vnz < 0){ vnx = -vnx; vnz = -vnz; }
+        var u1 = dl / TS, v1 = (y1 - y0) / TS;
+        wallPos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y0, az, bx, y1, bz, ax, y1, az);
+        wallUv.push(0, 0, u1, 0, u1, v1, 0, 0, u1, v1, 0, v1);
+        for (var n6 = 0; n6 < 6; n6++) wallNor.push(vnx, 0, vnz);
+      }
+    }
+    wallQuads(poly, 0, height);
+    var tw = null;
+    if (b.tower && b.tower.length >= 3){
+      tw = b.tower.slice();
+      if (area(tw) < 0) tw = tw.reverse();
+      wallQuads(tw, 0, height + 5.5);
+    }
+    var wallGeo = new THREE.BufferGeometry();
+    wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3));
+    wallGeo.setAttribute('uv', new THREE.Float32BufferAttribute(wallUv, 2));
+    wallGeo.setAttribute('normal', new THREE.Float32BufferAttribute(wallNor, 3));
+    var wallMat = new THREE.MeshLambertMaterial({ map: brick, side: THREE.DoubleSide });
+    hGroup.add(new THREE.Mesh(wallGeo, wallMat));
+
+    /* --- red clay hip roof --- */
+    var maxd = 0;
+    for (i = 0; i < poly.length; i++){
+      var ddx2 = poly[i][0] - cx, ddz2 = poly[i][1] - cz;
+      var dd2 = Math.sqrt(ddx2 * ddx2 + ddz2 * ddz2);
+      if (dd2 > maxd) maxd = dd2;
+    }
+    var ry = height + Math.min(8.0, Math.max(4.5, maxd * 0.22));
+    var K = 0.3, inner = [];
+    for (i = 0; i < poly.length; i++) inner.push([cx + (poly[i][0] - cx) * K, cz + (poly[i][1] - cz) * K]);
+    var rPos = [], rUv = [], rNor = [];
+    var roofMat = new THREE.MeshLambertMaterial({ map: tile, side: THREE.DoubleSide });
+    function roofFace(p0, p1, q0, q1){
+      var ax = p0[0] - cx, az = p0[1] - cz, bx = p1[0] - cx, bz = p1[1] - cz;
+      var qax = q0[0] - cx, qaz = q0[1] - cz, qbx = q1[0] - cx, qbz = q1[1] - cz;
+      var sl = Math.sqrt(Math.pow(qax - ax, 2) + Math.pow(ry - height, 2) + Math.pow(qaz - az, 2));
+      var w = Math.sqrt(Math.pow(bx - ax, 2) + Math.pow(bz - az, 2));
+      var u1 = w / 4, v1 = sl / 4;
+      rPos.push(ax, height, az, bx, height, bz, qbx, ry, qbz, ax, height, az, qbx, ry, qbz, qax, ry, qaz);
+      rUv.push(0, 0, u1, 0, u1, v1, 0, 0, u1, v1, 0, v1);
+      for (var n7 = 0; n7 < 6; n7++) rNor.push(0, 1, 0);
+    }
+    for (i = 0; i < poly.length; i++){
+      roofFace(poly[i], poly[(i + 1) % poly.length], inner[i], inner[(i + 1) % poly.length]);
+    }
+    var roofGeo = new THREE.BufferGeometry();
+    roofGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
+    roofGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rUv, 2));
+    roofGeo.setAttribute('normal', new THREE.Float32BufferAttribute(rNor, 3));
+    roofGeo.computeVertexNormals();
+    hGroup.add(new THREE.Mesh(roofGeo, roofMat));
+    hGroup.add(holoLoop(poly, cx, cz, height, C_ROOF_EDGE, 0.55));
+    hGroup.add(holoLoop(inner, cx, cz, ry, C_ROOF_EDGE, 0.6));
+
+    /* --- the stair tower, with its little red canopy --- */
+    var towerTop = TH;
+    if (tw){
+      var tcx = 0, tcz = 0;
+      for (i = 0; i < tw.length; i++){ tcx += tw[i][0]; tcz += tw[i][1]; }
+      tcx /= tw.length; tcz /= tw.length;
+      var tK = 0.42, tinner = [];
+      for (i = 0; i < tw.length; i++) tinner.push([tcx + (tw[i][0] - tcx) * tK, tcz + (tw[i][1] - tcz) * tK]);
+      var tRy = height + 5.5 + 3.0;
+      var tPos = [], tUv = [], tNor = [];
+      for (i = 0; i < tw.length; i++){
+        var ta = tw[i], tb = tw[(i + 1) % tw.length], tq0 = tinner[i], tq1 = tinner[(i + 1) % tw.length];
+        var sax = ta[0] - cx, saz = ta[1] - cz, sbx = tb[0] - cx, sbz = tb[1] - cz;
+        var sqx = tq0[0] - cx, sqz = tq0[1] - cz, sqbx = tq1[0] - cx, sqbz = tq1[1] - cz;
+        var sl2 = Math.sqrt(Math.pow(sqx - sax, 2) + Math.pow(tRy - (height + 5.5), 2) + Math.pow(sqz - saz, 2));
+        var w2 = Math.sqrt(Math.pow(sbx - sax, 2) + Math.pow(sbz - saz, 2));
+        var tu = w2 / 3, tv = sl2 / 3;
+        tPos.push(sax, height + 5.5, saz, sbx, height + 5.5, sbz, sqbx, tRy, sqbz, sax, height + 5.5, saz, sqbx, tRy, sqbz, sqx, tRy, sqz);
+        tUv.push(0, 0, tu, 0, tu, tv, 0, 0, tu, tv, 0, tv);
+      }
+      var tGeo = new THREE.BufferGeometry();
+      tGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
+      tGeo.setAttribute('uv', new THREE.Float32BufferAttribute(tUv, 2));
+      tGeo.computeVertexNormals();
+      hGroup.add(new THREE.Mesh(tGeo, roofMat));
+      hGroup.add(holoLoop(tinner, cx, cz, tRy, C_ROOF_EDGE, 0.6));
+      towerTop = tRy;
+    }
+    holoTop = Math.max(ry, towerTop);
+
+    /* --- ground: grid, rings, glowing footprint, projector beams --- */
     var grid = new THREE.GridHelper(span * 2.1, 13, 0x2f9ec0, 0x1b5a70);
     grid.material.transparent = true; grid.material.opacity = 0.32;
     grid.material.blending = THREE.AdditiveBlending; grid.material.depthWrite = false;
     grid.position.y = -0.02;
     hGroup.add(grid);
     for (var r = 0; r < 3; r++){
-      var rad = span * (0.84 + r * 0.33);
-      var rg = new THREE.RingGeometry(rad, rad + span * 0.009, 100);
+      var rr2 = span * (0.84 + r * 0.33);
+      var rg = new THREE.RingGeometry(rr2, rr2 + span * 0.009, 100);
       rg.rotateX(-Math.PI / 2);
       var rm = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: C_BASE, transparent: true,
         opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
@@ -2439,92 +2585,15 @@
       opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     foot.position.y = 0.05;
     hGroup.add(foot);
-    hGroup.add(holoLoop(poly, cx, cz, 0.06, 0x9ff6ff, 0.95));
-
-    /* --- the walls: the real footprint, the real height --- */
-    hGroup.add(holoPrism(poly, cx, cz, height, C_WALL_FILL, C_WALL_EDGE, 0.035));
-    var plateGeo = new THREE.ShapeGeometry(holoShape(poly, cx, cz));
-    plateGeo.rotateX(-Math.PI / 2);
-    for (var f = 1; f < floors; f++){
-      var plate = new THREE.Mesh(plateGeo, new THREE.MeshBasicMaterial({ color: C_WALL_EDGE, transparent: true,
-        opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-      plate.position.y = f * floorH;
-      hGroup.add(plate);
-      hGroup.add(holoLoop(poly, cx, cz, f * floorH, C_WALL_EDGE, 0.34));
-    }
-
-    /* --- red clay hip roof, same proportions as the map --- */
-    var maxd = 0;
+    hGroup.add(holoLoop(poly, cx, cz, 0.06, 0x9ff6ff, 0.9));
+    var beams = [];
     for (i = 0; i < poly.length; i++){
-      var ddx = poly[i][0] - cx, ddz = poly[i][1] - cz;
-      var dd = Math.sqrt(ddx * ddx + ddz * ddz);
-      if (dd > maxd) maxd = dd;
+      beams.push(new THREE.Vector3((poly[i][0] - cx) * 1.7, 0.1, (poly[i][1] - cz) * 1.7));
+      beams.push(new THREE.Vector3(poly[i][0] - cx, height * 0.9, poly[i][1] - cz));
     }
-    var ry = height + Math.min(5.0, Math.max(2.6, maxd * 0.16));
-    var K = 0.3, inner = [];
-    for (i = 0; i < poly.length; i++) inner.push([cx + (poly[i][0] - cx) * K, cz + (poly[i][1] - cz) * K]);
-    var roofPos = [], roofRibs = [];
-    for (i = 0; i < poly.length; i++){
-      var p0 = poly[i], p1 = poly[(i + 1) % poly.length];
-      var q0 = inner[i], q1 = inner[(i + 1) % poly.length];
-      roofPos.push(new THREE.Vector3(p0[0] - cx, height, p0[1] - cz));
-      roofPos.push(new THREE.Vector3(p1[0] - cx, height, p1[1] - cz));
-      roofPos.push(new THREE.Vector3(q1[0] - cx, ry, q1[1] - cz));
-      roofPos.push(new THREE.Vector3(p0[0] - cx, height, p0[1] - cz));
-      roofPos.push(new THREE.Vector3(q1[0] - cx, ry, q1[1] - cz));
-      roofPos.push(new THREE.Vector3(q0[0] - cx, ry, q0[1] - cz));
-      for (var rb = 1; rb <= 5; rb++){
-        var u = rb / 6;
-        roofRibs.push(new THREE.Vector3(p0[0] + (p1[0] - p0[0]) * u - cx, height, p0[1] + (p1[1] - p0[1]) * u - cz));
-        roofRibs.push(new THREE.Vector3(q0[0] + (q1[0] - q0[0]) * u - cx, ry, q0[1] + (q1[1] - q0[1]) * u - cz));
-      }
-    }
-    var roofGeo = new THREE.BufferGeometry().setFromPoints(roofPos);
-    roofGeo.computeVertexNormals();
-    hGroup.add(new THREE.Mesh(roofGeo, new THREE.MeshBasicMaterial({ color: C_ROOF_FILL, transparent: true,
-      opacity: 0.17, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
-    hGroup.add(holoLines(roofRibs, C_ROOF_EDGE, 0.55));
-    hGroup.add(holoLoop(poly, cx, cz, height, C_ROOF_EDGE, 0.9));
-    hGroup.add(holoLoop(inner, cx, cz, ry, C_ROOF_EDGE, 0.95));
-    for (i = 0; i < poly.length; i++){
-      hGroup.add(holoLines([new THREE.Vector3(poly[i][0] - cx, height, poly[i][1] - cz),
-                            new THREE.Vector3(inner[i][0] - cx, ry, inner[i][1] - cz)], C_ROOF_EDGE, 0.75));
-    }
+    hGroup.add(holoLines(beams, C_BEAM, 0.13));
 
-    /* --- the corner stair tower, with its little red canopy --- */
-    var towerTop = TH;
-    if (b.tower && b.tower.length >= 3){
-      var tw = b.tower.slice();
-      if (area(tw) < 0) tw = tw.reverse();
-      hGroup.add(holoPrism(tw, cx, cz, TH, C_WALL_FILL, C_WALL_EDGE, 0.1));
-      hGroup.add(holoLoop(tw, cx, cz, TH, C_WALL_EDGE, 0.8));
-      var tcx = 0, tcz = 0;
-      for (i = 0; i < tw.length; i++){ tcx += tw[i][0]; tcz += tw[i][1]; }
-      tcx /= tw.length; tcz /= tw.length;
-      var tK = 0.42, tinner = [];
-      for (i = 0; i < tw.length; i++) tinner.push([tcx + (tw[i][0] - tcx) * tK, tcz + (tw[i][1] - tcz) * tK]);
-      var tRy = TH + 2.9, tCap = [];
-      for (i = 0; i < tw.length; i++){
-        var ta = tw[i], tb = tw[(i + 1) % tw.length], tq0 = tinner[i], tq1 = tinner[(i + 1) % tw.length];
-        tCap.push(new THREE.Vector3(ta[0] - cx, TH, ta[1] - cz));
-        tCap.push(new THREE.Vector3(tb[0] - cx, TH, tb[1] - cz));
-        tCap.push(new THREE.Vector3(tq1[0] - cx, tRy, tq1[1] - cz));
-        tCap.push(new THREE.Vector3(ta[0] - cx, TH, ta[1] - cz));
-        tCap.push(new THREE.Vector3(tq1[0] - cx, tRy, tq1[1] - cz));
-        tCap.push(new THREE.Vector3(tq0[0] - cx, tRy, tq0[1] - cz));
-        hGroup.add(holoLines([new THREE.Vector3(ta[0] - cx, TH, ta[1] - cz),
-                              new THREE.Vector3(tq0[0] - cx, tRy, tq0[1] - cz)], C_ROOF_EDGE, 0.8));
-      }
-      var tCapGeo = new THREE.BufferGeometry().setFromPoints(tCap);
-      tCapGeo.computeVertexNormals();
-      hGroup.add(new THREE.Mesh(tCapGeo, new THREE.MeshBasicMaterial({ color: C_ROOF_FILL, transparent: true,
-        opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
-      hGroup.add(holoLoop(tinner, cx, cz, tRy, C_ROOF_EDGE, 0.9));
-      towerTop = tRy;
-    }
-    holoTop = Math.max(ry, towerTop);
-
-    /* --- windows on every floor, and the seven flats as numbered glowing panels --- */
+    /* --- windows: dark openings on every floor --- */
     var slots = [];
     for (var fl = 0; fl < floors; fl++){
       for (i = 0; i < segs.length; i++){
@@ -2542,10 +2611,6 @@
     for (i = 0; i < slots.length; i++){
       if (!byFloor[slots[i].floor]) byFloor[slots[i].floor] = [];
       byFloor[slots[i].floor].push(i);
-    }
-    for (i = 0; i < byFloor.length; i++){
-      if (!byFloor[i]) continue;
-      byFloor[i].sort(function(x, y){ return slots[y].seg - slots[x].seg; });
     }
     var flatSlots = [], sumNx = 0, sumNz = 0;
     for (var fi = 0; fi < 7; fi++){
@@ -2568,25 +2633,28 @@
       flatSlots.push({ slot: pick, idx: fi });
     }
 
-    var winPos = [], wp = new THREE.Vector3();
+    var winPos = [];
     var WW = 1.6, WH2 = 1.9;
     for (i = 0; i < slots.length; i++){
       if (slots[i].used) continue;
       var sl = slots[i];
       var yc = sl.floor * floorH + floorH * 0.52;
       var rx = sl.nz, rz = -sl.nx;
-      var ox = sl.x + sl.nx * 0.12, oz = sl.z + sl.nz * 0.12;
-      var c1 = new THREE.Vector3(ox - rx * WW / 2, yc - WH2 / 2, oz - rz * WW / 2);
-      var c2 = new THREE.Vector3(ox + rx * WW / 2, yc - WH2 / 2, oz + rz * WW / 2);
-      var c3 = new THREE.Vector3(ox + rx * WW / 2, yc + WH2 / 2, oz + rz * WW / 2);
-      var c4 = new THREE.Vector3(ox - rx * WW / 2, yc + WH2 / 2, oz - rz * WW / 2);
-      winPos.push(c1, c2, c3, c1, c3, c4);
+      var ox = sl.x + sl.nx * 0.14, oz = sl.z + sl.nz * 0.14;
+      winPos.push(new THREE.Vector3(ox - rx * WW / 2, yc - WH2 / 2, oz - rz * WW / 2),
+                  new THREE.Vector3(ox + rx * WW / 2, yc - WH2 / 2, oz + rz * WW / 2),
+                  new THREE.Vector3(ox + rx * WW / 2, yc + WH2 / 2, oz + rz * WW / 2),
+                  new THREE.Vector3(ox - rx * WW / 2, yc - WH2 / 2, oz - rz * WW / 2),
+                  new THREE.Vector3(ox + rx * WW / 2, yc + WH2 / 2, oz + rz * WW / 2),
+                  new THREE.Vector3(ox - rx * WW / 2, yc + WH2 / 2, oz - rz * WW / 2));
     }
     if (winPos.length){
       var wg = new THREE.BufferGeometry().setFromPoints(winPos);
-      hGroup.add(new THREE.Mesh(wg, new THREE.MeshBasicMaterial({ color: C_WIN, transparent: true,
-        opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+      hGroup.add(new THREE.Mesh(wg, new THREE.MeshBasicMaterial({ color: 0x2f7a4e,
+        side: THREE.DoubleSide, depthWrite: false })));
     }
+
+    /* --- the seven flats: numbered glowing panels on their floor --- */
     for (i = 0; i < flatSlots.length; i++){
       var fsSlot = slots[flatSlots[i].slot];
       var fIdx = flatSlots[i].idx;
@@ -2604,33 +2672,33 @@
     }
     holoYawBase = Math.atan2(-sumNx, sumNz);
 
-
-    /* --- balconies: a glowing rail on the wide faces, above the ground floor --- */
-    var balc = [];
-    for (f = 1; f < floors; f++){
-      for (i = 0; i < segs.length; i++){
-        var sg = segs[i];
-        if (sg.len < 13) continue;
-        var y0 = f * floorH + 0.35, y1 = y0 + 1.7, out = 1.7;
-        var a1 = onSeg(sg, 0.3), a2 = onSeg(sg, 0.7);
-        var e1 = new THREE.Vector3(a1.x + a1.nx * out, y0, a1.z + a1.nz * out);
-        var e2 = new THREE.Vector3(a2.x + a2.nx * out, y0, a2.z + a2.nz * out);
-        var e3 = new THREE.Vector3(a2.x + a2.nx * out, y1, a2.z + a2.nz * out);
-        var e4 = new THREE.Vector3(a1.x + a1.nx * out, y1, a1.z + a1.nz * out);
-        balc.push(e1, e2, e2, e3, e3, e4, e4, e1);
+    /* --- glowing edges so it still reads as a hologram --- */
+    var edges = [];
+    for (i = 0; i < poly.length; i++){
+      var ea = poly[i], eb = poly[(i + 1) % poly.length];
+      edges.push(new THREE.Vector3(ea[0] - cx, 0.1, ea[1] - cz));
+      edges.push(new THREE.Vector3(ea[0] - cx, height, ea[1] - cz));
+      edges.push(new THREE.Vector3(ea[0] - cx, height, ea[1] - cz));
+      edges.push(new THREE.Vector3(eb[0] - cx, height, eb[1] - cz));
+    }
+    if (tw){
+      for (i = 0; i < tw.length; i++){
+        var ta2 = tw[i];
+        edges.push(new THREE.Vector3(ta2[0] - cx, 0.1, ta2[1] - cz));
+        edges.push(new THREE.Vector3(ta2[0] - cx, height + 5.5, ta2[1] - cz));
       }
     }
-    if (balc.length) hGroup.add(holoLines(balc, C_BALC, 0.45));
-
-    /* --- projector beams from the ground ring up to the roof --- */
-    var beams = [];
-    for (i = 0; i < poly.length; i++){
-      beams.push(new THREE.Vector3((poly[i][0] - cx) * 1.8, 0, (poly[i][1] - cz) * 1.8));
-      beams.push(new THREE.Vector3(poly[i][0] - cx, ry, poly[i][1] - cz));
+    hGroup.add(holoLines(edges, C_WALL_EDGE, 0.5));
+    var bands = [];
+    for (var bf = 1; bf < floors; bf++){
+      for (i = 0; i < poly.length; i++){
+        var ba = poly[i], bb = poly[(i + 1) % poly.length];
+        bands.push(new THREE.Vector3(ba[0] - cx, bf * floorH, ba[1] - cz));
+        bands.push(new THREE.Vector3(bb[0] - cx, bf * floorH, bb[1] - cz));
+      }
     }
-    hGroup.add(holoLines(beams, C_BEAM, 0.14));
-
-    /* --- the scanning sheet --- */
+    hGroup.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(bands),
+      new THREE.LineBasicMaterial({ color: 0x6b5638, transparent: true, opacity: 0.55 })));
   }
 
   function holoFit(){
