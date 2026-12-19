@@ -2303,12 +2303,12 @@
     hCam = new THREE.PerspectiveCamera(holoFOV, 1, 0.4, 6000);
     hGroup = new THREE.Group();
     hScene.add(hGroup);
-    hScene.add(new THREE.AmbientLight(0xffffff, 0.8));
-    var hKey = new THREE.DirectionalLight(0xfff0d6, 0.9);
-    hKey.position.set(0.5, 1, 0.8);
+    hScene.add(new THREE.AmbientLight(0xf2f6fa, 0.66));
+    var hKey = new THREE.DirectionalLight(0xfff4e0, 1.0);
+    hKey.position.set(0.75, 1, 0.55);
     hScene.add(hKey);
-    var hRim = new THREE.DirectionalLight(0x63d8ff, 0.55);
-    hRim.position.set(-0.6, 0.25, -0.85);
+    var hRim = new THREE.DirectionalLight(0xcfe6f5, 0.22);
+    hRim.position.set(-0.8, 0.35, -0.55);
     hScene.add(hRim);
   }
 
@@ -2377,14 +2377,14 @@
   function brickTex(){
     var c = document.createElement('canvas'); c.width = 256; c.height = 256;
     var g = c.getContext('2d');
-    g.fillStyle = '#dfc38c'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#e6cd9a'; g.fillRect(0, 0, 256, 256);
     var rows = 8, rh = 256 / rows, bw = 256 / 4;
     for (var r = 0; r < rows; r++){
       var off = (r % 2) ? bw / 2 : 0;
       for (var k = -1; k < 5; k++){
         var x = k * bw + off;
         var sh = 0.9 + Math.random() * 0.16;
-        g.fillStyle = 'rgb(' + Math.round(228 * sh) + ',' + Math.round(200 * sh) + ',' + Math.round(148 * sh) + ')';
+        g.fillStyle = 'rgb(' + Math.round(238 * sh) + ',' + Math.round(210 * sh) + ',' + Math.round(160 * sh) + ')';
         g.fillRect(x + 1.5, r * rh + 1.5, bw - 3, rh - 3);
         g.fillStyle = 'rgba(255,255,255,.06)';
         g.fillRect(x + 1.5, r * rh + 1.5, bw - 3, 2);
@@ -2400,18 +2400,30 @@
   function tileTex(){
     var c = document.createElement('canvas'); c.width = 128; c.height = 128;
     var g = c.getContext('2d');
-    g.fillStyle = '#7e3022'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#5e241a'; g.fillRect(0, 0, 128, 128);
     for (var r = 0; r < 7; r++){
       for (var k = -1; k < 9; k++){
         var x = k * 16 + (r % 2 ? 8 : 0), y = r * 19;
         var sh = 0.88 + Math.random() * 0.2;
-        g.fillStyle = 'rgb(' + Math.round(186 * sh) + ',' + Math.round(76 * sh) + ',' + Math.round(50 * sh) + ')';
+        g.fillStyle = 'rgb(' + Math.round(136 * sh) + ',' + Math.round(58 * sh) + ',' + Math.round(40 * sh) + ')';
         g.beginPath(); g.ellipse(x + 8, y + 9.5, 8.4, 10.5, 0, 0, Math.PI * 2); g.fill();
       }
     }
     var t = new THREE.CanvasTexture(c);
     t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 4;
+    return t;
+  }
+
+  function shadowTex(){
+    var c = document.createElement('canvas'); c.width = 128; c.height = 128;
+    var g = c.getContext('2d');
+    var gr = g.createRadialGradient(64, 64, 6, 64, 64, 63);
+    gr.addColorStop(0, 'rgba(0,0,0,.92)');
+    gr.addColorStop(0.5, 'rgba(0,0,0,.55)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    var t = new THREE.CanvasTexture(c);
     return t;
   }
 
@@ -2487,9 +2499,23 @@
       }
     }
     wallQuads(poly, 0, height);
-    var tw = null;
-    if (b.tower && b.tower.length >= 3){
-      tw = b.tower.slice();
+    var tw = null, tSeg = null, tBest = -1e9;
+    for (i = 0; i < segs.length; i++){
+      if (segs[i].len < 9) continue;
+      var sc2 = segs[i].nz * 0.95 + segs[i].nx * 0.3;
+      if (sc2 > tBest){ tBest = sc2; tSeg = segs[i]; }
+    }
+    if (tSeg){
+      var tp = onSeg(tSeg, 0.72);
+      var ax2 = tp.nx, az2 = tp.nz, tx3 = tp.nz, tz3 = -tp.nx;
+      var TW = Math.min(4.0, tSeg.len * 0.2), TD = 2.8;
+      var px0 = tp.x + cx, pz0 = tp.z + cz;
+      tw = [
+        [px0 + tx3 * TW, pz0 + tz3 * TW],
+        [px0 + tx3 * TW + ax2 * TD, pz0 + tz3 * TW + az2 * TD],
+        [px0 - tx3 * TW + ax2 * TD, pz0 - tz3 * TW + az2 * TD],
+        [px0 - tx3 * TW, pz0 - tz3 * TW]
+      ];
       if (area(tw) < 0) tw = tw.reverse();
       wallQuads(tw, 0, height + 5.5);
     }
@@ -2507,8 +2533,8 @@
       var dd2 = Math.sqrt(ddx2 * ddx2 + ddz2 * ddz2);
       if (dd2 > maxd) maxd = dd2;
     }
-    var ry = height + Math.min(8.0, Math.max(4.5, maxd * 0.22));
-    var K = 0.3, inner = [];
+    var ry = height + Math.min(5.4, Math.max(3.0, maxd * 0.14));
+    var K = 0.34, inner = [];
     for (i = 0; i < poly.length; i++) inner.push([cx + (poly[i][0] - cx) * K, cz + (poly[i][1] - cz) * K]);
     var rPos = [], rUv = [], rNor = [];
     var roofMat = new THREE.MeshLambertMaterial({ map: tile, side: THREE.DoubleSide });
@@ -2586,6 +2612,12 @@
     foot.position.y = 0.05;
     hGroup.add(foot);
     hGroup.add(holoLoop(poly, cx, cz, 0.06, 0x9ff6ff, 0.9));
+    var shGeo = new THREE.PlaneGeometry(span * 2.3, span * 2.3);
+    shGeo.rotateX(-Math.PI / 2);
+    var shMesh = new THREE.Mesh(shGeo, new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true,
+      opacity: 0.72, depthWrite: false, color: 0x02080e }));
+    shMesh.position.y = 0.08;
+    hGroup.add(shMesh);
     var beams = [];
     for (i = 0; i < poly.length; i++){
       beams.push(new THREE.Vector3((poly[i][0] - cx) * 1.7, 0.1, (poly[i][1] - cz) * 1.7));
@@ -2652,6 +2684,36 @@
       var wg = new THREE.BufferGeometry().setFromPoints(winPos);
       hGroup.add(new THREE.Mesh(wg, new THREE.MeshBasicMaterial({ color: 0x2f7a4e,
         side: THREE.DoubleSide, depthWrite: false })));
+    }
+
+    /* --- balconies: projecting slabs with a rail --- */
+    var conc = new THREE.MeshLambertMaterial({ color: 0xdccdaa });
+    for (var bfl = 1; bfl < floors; bfl++){
+      for (i = 0; i < segs.length; i++){
+        var bsg = segs[i];
+        if (bsg.len < 13) continue;
+        var bmid = onSeg(bsg, 0.5);
+        var bwid = bsg.len * 0.34, bdep = 2.2;
+        var ang = Math.atan2(bmid.nx, bmid.nz);
+        var slab = new THREE.Mesh(new THREE.BoxGeometry(bwid, 0.42, bdep), conc);
+        slab.position.set(bmid.x + bmid.nx * bdep / 2, bfl * floorH + 0.22, bmid.z + bmid.nz * bdep / 2);
+        slab.rotation.y = ang;
+        hGroup.add(slab);
+        var rail = new THREE.Mesh(new THREE.BoxGeometry(bwid, 1.1, 0.16), conc);
+        rail.position.set(bmid.x + bmid.nx * (bdep - 0.12), bfl * floorH + 1.0, bmid.z + bmid.nz * (bdep - 0.12));
+        rail.rotation.y = ang;
+        hGroup.add(rail);
+        var railL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.25, bdep * 0.9), conc);
+        railL.position.set(bmid.x + bmid.nx * bdep / 2 + bmid.nz * bwid / 2, bfl * floorH + 1.0,
+                           bmid.z + bmid.nz * bdep / 2 - bmid.nx * bwid / 2);
+        railL.rotation.y = ang;
+        hGroup.add(railL);
+        var railR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.25, bdep * 0.9), conc);
+        railR.position.set(bmid.x + bmid.nx * bdep / 2 - bmid.nz * bwid / 2, bfl * floorH + 1.0,
+                           bmid.z + bmid.nz * bdep / 2 + bmid.nx * bwid / 2);
+        railR.rotation.y = ang;
+        hGroup.add(railR);
+      }
     }
 
     /* --- the seven flats: numbered glowing panels on their floor --- */
