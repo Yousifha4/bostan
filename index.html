@@ -2303,12 +2303,12 @@
     hCam = new THREE.PerspectiveCamera(holoFOV, 1, 0.4, 6000);
     hGroup = new THREE.Group();
     hScene.add(hGroup);
-    hScene.add(new THREE.AmbientLight(0xf2f6fa, 0.66));
-    var hKey = new THREE.DirectionalLight(0xfff4e0, 1.0);
-    hKey.position.set(0.75, 1, 0.55);
+    hScene.add(new THREE.AmbientLight(0xe8eef6, 0.40));
+    var hKey = new THREE.DirectionalLight(0xfff2d8, 1.28);
+    hKey.position.set(1.0, 0.72, 0.10);
     hScene.add(hKey);
-    var hRim = new THREE.DirectionalLight(0xcfe6f5, 0.22);
-    hRim.position.set(-0.8, 0.35, -0.55);
+    var hRim = new THREE.DirectionalLight(0xcfe4f6, 0.42);
+    hRim.position.set(-0.75, 0.30, 0.85);
     hScene.add(hRim);
   }
 
@@ -2499,6 +2499,13 @@
       }
     }
     wallQuads(poly, 0, height);
+    /* cornice: a thin band projecting past the wall, so the roof sits behind a ledge */
+    var corn = [];
+    for (i = 0; i < poly.length; i++){
+      var cdx = poly[i][0] - cx, cdz = poly[i][1] - cz, cd = Math.sqrt(cdx * cdx + cdz * cdz) || 1;
+      corn.push([poly[i][0] + cdx / cd * 0.32, poly[i][1] + cdz / cd * 0.32]);
+    }
+    wallQuads(corn, height, height + 0.55);
     var tw = null, tSeg = null, tBest = -1e9;
     for (i = 0; i < segs.length; i++){
       if (segs[i].len < 9) continue;
@@ -2533,8 +2540,8 @@
       var dd2 = Math.sqrt(ddx2 * ddx2 + ddz2 * ddz2);
       if (dd2 > maxd) maxd = dd2;
     }
-    var ry = height + Math.min(5.4, Math.max(3.0, maxd * 0.14));
-    var K = 0.34, inner = [];
+    var ry = height + Math.min(2.7, Math.max(1.7, maxd * 0.075));
+    var K = 0.30, inner = [];
     for (i = 0; i < poly.length; i++) inner.push([cx + (poly[i][0] - cx) * K, cz + (poly[i][1] - cz) * K]);
     var rPos = [], rUv = [], rNor = [];
     var roofMat = new THREE.MeshLambertMaterial({ map: tile, side: THREE.DoubleSide });
@@ -2687,29 +2694,29 @@
     }
 
     /* --- balconies: projecting slabs with a rail --- */
-    var conc = new THREE.MeshLambertMaterial({ color: 0xdccdaa });
+    var conc = new THREE.MeshLambertMaterial({ color: 0xd3c09b });
     for (var bfl = 1; bfl < floors; bfl++){
       for (i = 0; i < segs.length; i++){
         var bsg = segs[i];
         if (bsg.len < 13) continue;
         var bmid = onSeg(bsg, 0.5);
-        var bwid = bsg.len * 0.34, bdep = 2.2;
+        var bwid = bsg.len * 0.34, bdep = 1.25;
         var ang = Math.atan2(bmid.nx, bmid.nz);
-        var slab = new THREE.Mesh(new THREE.BoxGeometry(bwid, 0.42, bdep), conc);
-        slab.position.set(bmid.x + bmid.nx * bdep / 2, bfl * floorH + 0.22, bmid.z + bmid.nz * bdep / 2);
+        var slab = new THREE.Mesh(new THREE.BoxGeometry(bwid, 0.34, bdep), conc);
+        slab.position.set(bmid.x + bmid.nx * bdep / 2, bfl * floorH + 0.17, bmid.z + bmid.nz * bdep / 2);
         slab.rotation.y = ang;
         hGroup.add(slab);
-        var rail = new THREE.Mesh(new THREE.BoxGeometry(bwid, 1.1, 0.16), conc);
-        rail.position.set(bmid.x + bmid.nx * (bdep - 0.12), bfl * floorH + 1.0, bmid.z + bmid.nz * (bdep - 0.12));
+        var rail = new THREE.Mesh(new THREE.BoxGeometry(bwid, 0.95, 0.14), conc);
+        rail.position.set(bmid.x + bmid.nx * (bdep - 0.09), bfl * floorH + 0.80, bmid.z + bmid.nz * (bdep - 0.09));
         rail.rotation.y = ang;
         hGroup.add(rail);
-        var railL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.25, bdep * 0.9), conc);
-        railL.position.set(bmid.x + bmid.nx * bdep / 2 + bmid.nz * bwid / 2, bfl * floorH + 1.0,
+        var railL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.95, bdep * 0.92), conc);
+        railL.position.set(bmid.x + bmid.nx * bdep / 2 + bmid.nz * bwid / 2, bfl * floorH + 0.80,
                            bmid.z + bmid.nz * bdep / 2 - bmid.nx * bwid / 2);
         railL.rotation.y = ang;
         hGroup.add(railL);
-        var railR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.25, bdep * 0.9), conc);
-        railR.position.set(bmid.x + bmid.nx * bdep / 2 - bmid.nz * bwid / 2, bfl * floorH + 1.0,
+        var railR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.95, bdep * 0.92), conc);
+        railR.position.set(bmid.x + bmid.nx * bdep / 2 - bmid.nz * bwid / 2, bfl * floorH + 0.80,
                            bmid.z + bmid.nz * bdep / 2 + bmid.nx * bwid / 2);
         railR.rotation.y = ang;
         hGroup.add(railR);
@@ -2772,9 +2779,9 @@
     var halfV = Math.tan(holoFOV * Math.PI / 360);
     var halfH = halfV * hCam.aspect;
     var R = Math.max(holoRad, holoTop * 0.5);
-    var d = R / Math.max(0.05, Math.min(halfH, halfV)) * 0.82;
-    hCam.position.set(0, holoTop * 0.30 + d * 0.18, d * 0.98);
-    hCam.lookAt(0, holoTop * 0.42, 0);
+    var d = R / Math.max(0.05, Math.min(halfH, halfV)) * 0.74;
+    hCam.position.set(0, holoTop * 0.18 + d * 0.09, d * 1.02);
+    hCam.lookAt(0, holoTop * 0.48, 0);
     hCam.updateProjectionMatrix();
   }
   function holoResize(){
