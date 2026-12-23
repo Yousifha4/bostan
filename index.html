@@ -21,6 +21,9 @@
   .d0{background:#fbf7f0;border:1px solid #b9ae9a}
   .d1{background:#e8c56a}
   .d2{background:#4e9a8e}
+  .d3{background:#7fd48a}
+  .d4{background:#e0b34a}
+  .d5{background:#a98be0}
   #gl{cursor:default}
   #fps{font-size:10.5px;color:#7a6e60;white-space:nowrap}
   .hint{position:fixed;bottom:10px;right:12px;left:12px;text-align:center;font-size:12px;color:#5d5347;
@@ -179,6 +182,9 @@
     <span><i class="dot d0"></i>فاضي <b id="c-empty">٠</b></span>
     <span><i class="dot d1"></i>محجوز <b id="c-res">٠</b></span>
     <span><i class="dot d2"></i>وصلها نت <b id="c-net">٠</b></span>
+    <span><i class="dot d3"></i>سويتش 1G <b id="c-sw-1g">٠</b></span>
+    <span><i class="dot d4"></i>سويتش 100M <b id="c-sw-100m">٠</b></span>
+    <span><i class="dot d5"></i>سويتش 16P <b id="c-sw-16p">٠</b></span>
   </div>
   <div class="tools">
     <button class="btn" id="reset">كل الخريطة</button>
@@ -774,6 +780,7 @@
 
   var CROSS = {};   /* buildings a cable passes over */
   var LEDX = 0, LEDY0 = 96, LEDNUM = false;
+  var LAMP_ON = true;   /* flat lamps blink between two blue states */
   function ledX(j){ return 24 + j * 13.3; }
   var PORTS = {}, MAINB = {};
   var DOTR = 7.6, GDOT = {};
@@ -819,49 +826,26 @@
     return Math.atan2(-sy, -sx);
   }
 
-  function ledTick(){
-    if (!actx || !store) return;
-    var now = Date.now(), any = false;
-    for (var i=0;i<D.buildings.length;i++){
-      var rec = store[D.buildings[i].id];
-      var f = rec && rec.f ? rec.f : null;
-      if (!f) continue;
-      var on = 0;
-      for (var j=0;j<7;j++) if (f[j] && f[j].s === 'net') on++;
-      if (!on) continue;
-      var col = i % COLS, row = Math.floor(i / COLS);
-      var bg = STATE_COLOR[stateOf(D.buildings[i].id)];
-      for (var k=0;k<7;k++){
-        if (!(f[k] && f[k].s === 'net')) continue;
-        var cx = col * CELLPX + ledX(k) * SC, cy = row * CELLPY + LEDY0 * SC;
-        var ph = ((i * 7 + k) * 0.9) % 6.283;
-        var a = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(now / 320 + ph));
-        actx.fillStyle = bg;
-        actx.fillRect(cx - 8 * SC, cy - 8 * SC, 16 * SC, 16 * SC);
-        actx.beginPath(); actx.arc(cx, cy, 4.6 * SC, 0, Math.PI * 2);
-        actx.fillStyle = 'rgba(0,230,118,' + a.toFixed(3) + ')';
-        actx.fill();
-        any = true;
-      }
-    }
-    for (var mi=0; mi<D.buildings.length; mi++){
-      if (!MAINB[D.buildings[mi].id]) continue;
-      var gd = GDOT[D.buildings[mi].id];
-      if (!gd) continue;
-      var mcol = mi % COLS, mrow = Math.floor(mi / COLS);
-      var mx = mcol * CELLPX + gd[0] * SC, my = mrow * CELLPY + gd[1] * SC;
-      var ma = 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(now / 330));
-      actx.fillStyle = '#fbf7f0';
-      actx.fillRect(mx - 13 * SC, my - 13 * SC, 26 * SC, 26 * SC);
-      actx.beginPath(); actx.arc(mx, my, (DOTR + 2.2) * SC, 0, Math.PI * 2);
-      actx.fillStyle = 'rgba(255,255,255,0.94)'; actx.fill();
-      actx.beginPath(); actx.arc(mx, my, DOTR * SC, 0, Math.PI * 2);
-      actx.fillStyle = 'rgba(22,163,74,' + ma.toFixed(3) + ')'; actx.fill();
-      any = true;
+  /* the old green LED pulse and the green connection dot are gone: no green dots on the plates */
+  /* the flat lamps blink: two states, only the cells that have a lit lamp are redrawn */
+  function lampLit(bi){
+    var b = D.buildings[bi];
+    var f = store && store[b.id] && store[b.id].f ? store[b.id].f : [];
+    for (var k=0; k<7; k++){ if (f[k] && f[k].s === 'net') return true; }
+    return false;
+  }
+  var LAMP_T = 0, LAMP_TIMER = 0;
+  LAMP_TIMER = setInterval(function(){
+    LAMP_T++;
+    var on = (LAMP_T % 3 === 0);          /* one short flash every three ticks */
+    if (on === LAMP_ON) return;
+    LAMP_ON = on;
+    var any = false;
+    for (var i=0; i<D.buildings.length; i++){
+      if (lampLit(i)){ drawCell(i); any = true; }
     }
     if (any) atlas.needsUpdate = true;
-  }
-  setInterval(ledTick, 90);
+  }, 90);
   function drawCell(bi){
     var b = D.buildings[bi];
     var col = bi % COLS, row = Math.floor(bi / COLS);
@@ -886,24 +870,24 @@
     actx.fillStyle = '#2a241d';
     actx.textAlign = 'center'; actx.textBaseline = 'middle';
     var n = numOf(b);
-    var nc = netCount(b.id);
-    var mark = nc + resCount(b.id) > 0;
     actx.font = 'bold ' + (n.length > 4 ? 26 : (n.length > 2 ? 40 : 52)) + 'px Tahoma, Arial, sans-serif';
-    actx.fillText(n, x + PLATE/2, y + (mark ? 46 : 54));
-    if (mark){
-      actx.font = 'bold 21px Tahoma, Arial, sans-serif';
-      actx.fillStyle = '#2f6f66';
-      actx.fillText(ar(nc) + '/' + ar(7), x + PLATE/2, y + 72);
-    }
-    /* one LED per flat down the left edge: green when that flat has net */
+    actx.fillText(n, x + PLATE/2, y + 54);
+    /* one lamp per flat along the bottom edge: blue and blinking when that flat has net */
     var lf = store[b.id] && store[b.id].f ? store[b.id].f : [];
     for (var lj=0; lj<7; lj++){
       var lx2 = x + ledX(lj), ly2 = y + LEDY0;
       var on = lf[lj] && lf[lj].s === 'net';
-      actx.beginPath(); actx.arc(lx2, ly2, 4.6, 0, Math.PI * 2);
-      actx.fillStyle = on ? '#00e676' : '#b3ada2';
+      if (on && LAMP_ON){
+        actx.beginPath(); actx.arc(lx2, ly2, 7.6, 0, Math.PI * 2);
+        actx.fillStyle = 'rgba(110,225,255,0.45)';
+        actx.fill();
+      }
+      actx.beginPath(); actx.arc(lx2, ly2, 4.4, 0, Math.PI * 2);
+      actx.fillStyle = on ? (LAMP_ON ? '#7ff0ff' : '#123f6b') : '#8fa6bd';
       actx.fill();
-      actx.lineWidth = 1.4; actx.strokeStyle = 'rgba(60,50,40,.45)'; actx.stroke();
+      actx.lineWidth = 1.2;
+      actx.strokeStyle = (on && LAMP_ON) ? 'rgba(235,253,255,.9)' : 'rgba(30,60,95,.45)';
+      actx.stroke();
       if (LEDNUM){
         actx.font = 'bold 13px Tahoma, Arial, sans-serif';
         actx.textAlign = 'center'; actx.textBaseline = 'middle';
@@ -954,10 +938,6 @@
       actx.fillText(swlab, bx + bw / 2, by + bh / 2 + 0.5);
     }
     actx.restore();
-    /* the green dot sits right under the switch-type box */
-    var hasMain = !!MAINB[b.id];
-    GDOT[b.id] = hasMain ? [PAD + 6 + 35 / 2, PAD + 9 + 21 + 11] : null;
-    if (hasMain) dotAt(GDOT[b.id][0], GDOT[b.id][1], '#16a34a');
     /* one arrow per cable, on the side the cable comes from, pointing in */
     var pl = PORTS[b.id] || [], used = [];
     for (var pi=0; pi<pl.length && pi<2; pi++){
@@ -1012,8 +992,8 @@
       /* constant on screen, but it may grow up to 2.6x when you zoom right in */
       var zf = fitDist / dd;
       if (zf < 1) zf = 1; else if (zf > 2.6) zf = 2.6;
-      var size = dd * 0.0275 * zf;
-      if (size > 57) size = 57;
+      var size = dd * 0.0430 * zf;
+      if (size > 88) size = 88;
       var hw = size * 0.5, hh = hw * (CELLH / CELL);
       var cyy = (tops[k] || H) + hh + 2;
       var o = k * 12;
@@ -1961,7 +1941,7 @@
     if (k === 'dp') v.dp = v.dp ? 0 : 1;
     else if (k === 'sw') v.sw = t.getAttribute('data-v') || '';
     saveNet();
-    if (k === 'sw'){ drawCell(curB); atlas.needsUpdate = true; }
+    if (k === 'sw'){ drawCell(curB); atlas.needsUpdate = true; counters(); }
     renderNet(D.buildings[curB].id);
   };
 
@@ -2067,6 +2047,15 @@
     document.getElementById('c-empty').textContent = ar(c.empty);
     document.getElementById('c-res').textContent = ar(c.reserved);
     document.getElementById('c-net').textContent = ar(c.net);
+    var swc = { '1g': 0, '100m': 0, '16p': 0 };
+    for (var si=0; si<D.buildings.length; si++){
+      var sid = D.buildings[si].id;
+      var sv = NS[sid] && NS[sid].sw ? NS[sid].sw : '';
+      if (swc[sv] !== undefined) swc[sv]++;
+    }
+    document.getElementById('c-sw-1g').textContent = ar(swc['1g']);
+    document.getElementById('c-sw-100m').textContent = ar(swc['100m']);
+    document.getElementById('c-sw-16p').textContent = ar(swc['16p']);
   }
   counters();
 
