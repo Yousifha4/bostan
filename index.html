@@ -780,6 +780,10 @@
 
   var CROSS = {};   /* buildings a cable passes over */
   var LEDX = 0, LEDY0 = 96, LEDNUM = false;
+  /* a second row of five red lamps under the flat lamps */
+  var PLATEH = 136;
+  var LAMPY = 86;
+  var REDN = 5, REDY = 100, REDX0 = 15, REDGAP = 22.5, REDLET = ['A','B','C','D','E'];
   var LAMP_ON = true;   /* flat lamps blink between two blue states */
   function ledX(j){ return 24 + j * 13.3; }
   var PORTS = {}, MAINB = {};
@@ -843,9 +847,78 @@
     var any = false;
     for (var i=0; i<D.buildings.length; i++){
       if (lampLit(i)){ drawCell(i); any = true; }
+      else if (hasBlinkRed(i)){ redTickCell(i); any = true; }
     }
     if (any) atlas.needsUpdate = true;
   }, 90);
+  function lampCount(b){ return ((NS[b.id] && NS[b.id].sw) === '16p') ? 16 : 7; }
+  function lampX(j, n){ return n > 7 ? (12 + j * 6.4) : (24 + j * 13.3); }
+  function redOf(id){ var r = store[id] && store[id].r; return (r && r.length) ? r : []; }
+  function hasBlinkRed(bi){ var r = redOf(D.buildings[bi].id); for (var i=0;i<REDN;i++){ if (!r[i]) return true; } return false; }
+  /* the five A-E lamps: red by default (blinking); a tap cycles red -> blue -> yellow, steady, with a white check */
+  var REDC = [
+    { on: '#ff5a4e', off: '#5c1a17', halo: 'rgba(255,72,60,0.42)', edge: 'rgba(255,225,220,.9)', dark: 'rgba(90,20,15,.45)' },
+    { on: '#5ab8ff', off: '#123f6b', halo: 'rgba(90,180,255,0.45)', edge: 'rgba(228,245,255,.9)', dark: 'rgba(15,45,80,.45)' },
+    { on: '#ffd24a', off: '#5c4a10', halo: 'rgba(255,205,60,0.45)', edge: 'rgba(255,250,215,.9)', dark: 'rgba(80,60,10,.45)' }
+  ];
+  function paintRed(b, x, y){
+    var rl = redOf(b.id);
+    for (var i=0;i<REDN;i++){
+      var rx = x + REDX0 + i * REDGAP, ry = y + REDY;
+      var st = rl[i] || 0;
+      var c = REDC[st] || REDC[0];
+      var lit = LAMP_ON;   /* every A-E lamp blinks the switch way, whatever its colour */
+      if (lit){
+        actx.beginPath(); actx.arc(rx, ry, 8.4, 0, Math.PI * 2);
+        actx.fillStyle = c.halo; actx.fill();
+      }
+      actx.beginPath(); actx.arc(rx, ry, 5.4, 0, Math.PI * 2);
+      actx.fillStyle = lit ? c.on : c.off;
+      actx.fill();
+      actx.lineWidth = 1.3;
+      actx.strokeStyle = lit ? c.edge : c.dark;
+      actx.stroke();
+      if (st > 0){
+        actx.beginPath();
+        actx.moveTo(rx - 3.4, ry + 0.3);
+        actx.lineTo(rx - 0.8, ry + 3.0);
+        actx.lineTo(rx + 3.7, ry - 3.1);
+        actx.lineWidth = 2.4; actx.lineCap = 'round'; actx.lineJoin = 'round';
+        actx.strokeStyle = '#ffffff'; actx.stroke();
+        actx.lineCap = 'butt'; actx.lineJoin = 'miter';
+      }
+      actx.font = 'bold 13px Tahoma, Arial, sans-serif';
+      actx.textAlign = 'center'; actx.textBaseline = 'middle';
+      actx.fillStyle = '#8a1a14';
+      actx.fillText(REDLET[i], rx, ry + 15);
+    }
+  }
+  /* repaint only the red row, so the blink stays cheap */
+  function redTickCell(bi){
+    var b = D.buildings[bi];
+    if (CROSS[b.id]){ drawCell(bi); return; }
+    var col = bi % COLS, row = Math.floor(bi / COLS);
+    actx.save();
+    actx.translate(col * CELLPX, row * CELLPY);
+    actx.scale(SC, SC);
+    actx.translate(PAD, PAD);
+    actx.fillStyle = STATE_COLOR[stateOf(b.id)];
+    actx.fillRect(9, 91, 102, 33);
+    paintRed(b, 0, 0);
+    actx.restore();
+  }
+  function toggleRed(bi, idx){
+    var b = D.buildings[bi];
+    if (!b) return;
+    if (!store[b.id]) store[b.id] = { f: [] };
+    var r = store[b.id].r;
+    if (!r || !r.length) r = store[b.id].r = [0,0,0,0,0];
+    while (r.length < REDN) r.push(0);
+    r[idx] = ((r[idx] || 0) + 1) % 3;
+    save();
+    drawCell(bi);
+    atlas.needsUpdate = true;
+  }
   function drawCell(bi){
     var b = D.buildings[bi];
     var col = bi % COLS, row = Math.floor(bi / COLS);
@@ -857,7 +930,7 @@
     actx.save();
     actx.translate(PAD, PAD);
     actx.fillStyle = STATE_COLOR[stateOf(b.id)];
-    var r = 26, w = PLATE, h = PLATE, ox = 0, oy = 0;
+    var r = 26, w = PLATE, h = PLATEH, ox = 0, oy = 0;
     actx.beginPath();
     actx.moveTo(ox + r, oy);
     actx.lineTo(ox + w - r, oy); actx.quadraticCurveTo(ox + w, oy, ox + w, oy + r);
@@ -870,35 +943,38 @@
     actx.fillStyle = '#2a241d';
     actx.textAlign = 'center'; actx.textBaseline = 'middle';
     var n = numOf(b);
-    actx.font = 'bold ' + (n.length > 4 ? 26 : (n.length > 2 ? 40 : 52)) + 'px Tahoma, Arial, sans-serif';
-    actx.fillText(n, x + PLATE/2, y + 54);
+    var nl = lampCount(b), sm = nl > 7;
+    actx.font = 'bold ' + (sm ? (n.length > 4 ? 20 : (n.length > 2 ? 30 : 36)) : (n.length > 4 ? 26 : (n.length > 2 ? 40 : 52))) + 'px Tahoma, Arial, sans-serif';
+    actx.fillText(n, x + PLATE/2, y + (sm ? 40 : 46));
     /* one lamp per flat along the bottom edge: blue and blinking when that flat has net */
     var lf = store[b.id] && store[b.id].f ? store[b.id].f : [];
-    for (var lj=0; lj<7; lj++){
-      var lx2 = x + ledX(lj), ly2 = y + LEDY0;
+    var lrad = sm ? 2.7 : 4.4, lhalo = sm ? 4.7 : 7.6;
+    for (var lj=0; lj<nl; lj++){
+      var lx2 = x + lampX(lj, nl), ly2 = y + LAMPY;
       var on = lf[lj] && lf[lj].s === 'net';
       if (on && LAMP_ON){
-        actx.beginPath(); actx.arc(lx2, ly2, 7.6, 0, Math.PI * 2);
-        actx.fillStyle = 'rgba(110,225,255,0.45)';
+        actx.beginPath(); actx.arc(lx2, ly2, lhalo, 0, Math.PI * 2);
+        actx.fillStyle = 'rgba(255,110,90,0.45)';
         actx.fill();
       }
-      actx.beginPath(); actx.arc(lx2, ly2, 4.4, 0, Math.PI * 2);
-      actx.fillStyle = on ? (LAMP_ON ? '#7ff0ff' : '#123f6b') : '#8fa6bd';
+      actx.beginPath(); actx.arc(lx2, ly2, lrad, 0, Math.PI * 2);
+      actx.fillStyle = on ? (LAMP_ON ? '#ff6b5e' : '#5c1a17') : '#c9b7b2';
       actx.fill();
-      actx.lineWidth = 1.2;
-      actx.strokeStyle = (on && LAMP_ON) ? 'rgba(235,253,255,.9)' : 'rgba(30,60,95,.45)';
+      actx.lineWidth = sm ? 0.9 : 1.2;
+      actx.strokeStyle = (on && LAMP_ON) ? 'rgba(255,232,226,.9)' : 'rgba(110,45,40,.45)';
       actx.stroke();
-      if (LEDNUM){
-        actx.font = 'bold 13px Tahoma, Arial, sans-serif';
+      if (LEDNUM && !sm){
+        actx.font = 'bold 12px Tahoma, Arial, sans-serif';
         actx.textAlign = 'center'; actx.textBaseline = 'middle';
         actx.fillStyle = '#2a241d';
-        actx.fillText(ar(lj + 1), lx2, ly2 - 13);
+        actx.fillText(ar(lj + 1), lx2, ly2 - 12);
       }
     }
+    paintRed(b, x, y);
     if (CROSS[b.id]){
       actx.lineWidth = 20;
       actx.strokeStyle = 'rgba(255,106,0,0.28)';
-      var rh = 26, wh = PLATE, hh2 = PLATE, oxh = x, oyh = y;
+      var rh = 26, wh = PLATE, hh2 = PLATEH, oxh = x, oyh = y;
       actx.beginPath();
       actx.moveTo(oxh + rh, oyh); actx.lineTo(oxh + wh - rh, oyh); actx.quadraticCurveTo(oxh + wh, oyh, oxh + wh, oyh + rh);
       actx.lineTo(oxh + wh, oyh + hh2 - rh); actx.quadraticCurveTo(oxh + wh, oyh + hh2, oxh + wh - rh, oyh + hh2);
@@ -907,7 +983,7 @@
       actx.closePath(); actx.stroke();
       actx.lineWidth = 11;
       actx.strokeStyle = '#ff6a00';
-      var rr = 26, ww = PLATE, hh = PLATE, oxx = x, oyy = y;
+      var rr = 26, ww = PLATE, hh = PLATEH, oxx = x, oyy = y;
       actx.beginPath();
       actx.moveTo(oxx + rr, oyy);
       actx.lineTo(oxx + ww - rr, oyy); actx.quadraticCurveTo(oxx + ww, oyy, oxx + ww, oyy + rr);
@@ -1255,8 +1331,12 @@
       else if (from >= 0 && upB === from && cabStart < 0){ cabStart = from; markStart(from); }
       cabDownB = -1;
     } else if (pcount === 0 && moved < PAN_START){
-      var pn = plateAt(ev.clientX, ev.clientY);
-      if (pn >= 0) openNumEdit(pn); else pick(ev.clientX, ev.clientY);
+      var rl = redLampAt(ev.clientX, ev.clientY);
+      if (rl){ toggleRed(rl.bi, rl.i); }
+      else {
+        var pn = plateAt(ev.clientX, ev.clientY);
+        if (pn >= 0) openNumEdit(pn); else pick(ev.clientX, ev.clientY);
+      }
     }
     if (pcount === 0){ pinch0 = 0; panning = false; }
   }
@@ -1402,6 +1482,37 @@
       if (cx < r.x0 || cx > r.x1 || cy < r.y0 || cy > r.y1) continue;
       var dx = cx - r.cx, dy = cy - r.cy, d = dx*dx + dy*dy;
       if (d < bd){ bd = d; best = k; }
+    }
+    return best;
+  }
+  var _rq = new THREE.Vector3();
+  function plateQuad(k){
+    var arr = chipGeo.attributes.position.array, o = k * 12;
+    var W = window.innerWidth, Hh = window.innerHeight, pts = [];
+    for (var q=0;q<4;q++){
+      _rq.set(arr[o+q*3], arr[o+q*3+1], arr[o+q*3+2]).project(camera);
+      pts.push([(_rq.x * 0.5 + 0.5) * W, (-_rq.y * 0.5 + 0.5) * Hh]);
+    }
+    return pts;
+  }
+  function redLampAt(cx, cy){
+    var best = null, bd = 1e9;
+    for (var k=0;k<D.buildings.length;k++){
+      var rect = plateRect(k);
+      if (cx < rect.x0 - 6 || cx > rect.x1 + 6 || cy < rect.y0 - 6 || cy > rect.y1 + 6) continue;
+      var q = plateQuad(k);
+      var ox = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, oy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+      var exx = (q[1][0] - q[0][0]) / 2, exy = (q[1][1] - q[0][1]) / 2;
+      var eyx = (q[3][0] - q[0][0]) / 2, eyy = (q[3][1] - q[0][1]) / 2;
+      var scale = Math.sqrt(exx*exx + exy*exy) * 2 / PLATE;
+      var hitR = Math.max(11 * scale, 12);
+      for (var i=0;i<REDN;i++){
+        var u = REDX0 + i * REDGAP, v = REDY;
+        var a = u / PLATE * 2 - 1, bb = 1 - v / PLATE * 2;
+        var sx = ox + exx * a + eyx * bb, sy = oy + exy * a + eyy * bb;
+        var dx = cx - sx, dy = cy - sy, d = dx*dx + dy*dy;
+        if (d <= hitR * hitR && d < bd){ bd = d; best = { bi: k, i: i }; }
+      }
     }
     return best;
   }
@@ -2106,7 +2217,9 @@
         if (!obj.flats.hasOwnProperty(k)) continue;
         var v = obj.flats[k];
         if (!v || !v.f) continue;
-        store[k] = { f: v.f }; nf++;
+        store[k] = { f: v.f };
+        if (v.r && v.r.length) store[k].r = v.r;
+        nf++;
       }
     }
     if (obj.net && typeof obj.net === 'object'){
@@ -2271,5 +2384,7 @@
   };
 })();
 </script>
+
+
 </body>
 </html>
