@@ -43,6 +43,15 @@
     border-radius:999px;padding:5px 12px;font:inherit;font-size:12px;font-weight:700}
   #cabbar .seg button.on{background:#2f6f66;border-color:#2f6f66;color:#eafffb}
   #cabbar .seg button[data-ct="branch"].on{background:#b9791f;border-color:#b9791f;color:#fff6e6}
+  #aepop{position:fixed;z-index:60;display:flex;align-items:center;gap:7px;background:#fff;border:1px solid #d9cdb6;
+    border-radius:14px;padding:7px;box-shadow:0 8px 22px rgba(0,0,0,.22)}
+  #aepop.hidden{display:none}
+  #aepop button{cursor:pointer;font:inherit}
+  #aepop button.b,#aepop button.o{width:36px;height:36px;border-radius:50%;border:2px solid #fff;
+    box-shadow:0 0 0 1px rgba(0,0,0,.18)}
+  #aepop button.b{background:#1f6fd0}
+  #aepop button.o{background:#d97a1a}
+  #aepop button.e{border:1px solid #cfc4b0;background:#f3ece0;color:#5f5548;border-radius:999px;padding:6px 10px;font-size:11.5px;font-weight:700}
   #warn{flex:1 0 100%;display:flex;align-items:center;gap:8px;margin:2px -12px -8px;padding:8px 12px;
     background:#8a5a1e;color:#fff5e3;font-size:12px;line-height:1.35}
   #warn.hidden{display:none}
@@ -192,6 +201,7 @@
     <button class="btn" id="bakbtn">نسخة احتياطية</button>
     <button class="btn" id="nightbtn">نهار</button>
   </div>
+  <div id="aepop" class="hidden"><button type="button" class="b" id="aeb" aria-label="أزرق"></button><button type="button" class="o" id="aeo" aria-label="برتقالي"></button><button type="button" class="e" id="aee">فاضي</button></div>
   <div id="cabbar" class="hidden"><span>نوع الكابل</span><div class="seg"><button type="button" data-ct="main" class="on">أساسي</button><button type="button" data-ct="branch">فرعي</button></div></div>
   <div id="warn" class="hidden"><span id="warntxt">البيانات مش بتتحفظ على الجهاز ده — نزّل نسخة قبل ما تقفل.</span><button type="button" id="warnbak">نزّل نسخة</button></div>
 </div>
@@ -782,7 +792,7 @@
   var LEDX = 0, LEDY0 = 96, LEDNUM = false;
   /* a second row of five red lamps under the flat lamps */
   var PLATEH = 136;
-  var LAMPY = 86, LAMPY16 = 96;   /* 16-port plates have no A-E row, so their lamp row sits lower */
+  var LAMPY = 86, LAMPY16 = 88, LAMPY16B = 104;   /* 16-port plates: two rows of eight lamps, no A-E row */
   var REDN = 5, REDY = 100, REDX0 = 15, REDGAP = 22.5, REDLET = ['A','B','C','D','E'];
   var LAMP_ON = true;   /* flat lamps blink between two blue states */
   function ledX(j){ return 24 + j * 13.3; }
@@ -853,29 +863,31 @@
   function lampCount(b){ return ((NS[b.id] && NS[b.id].sw) === '16p') ? 16 : 7; }
   function lampX(j, n){ return n > 7 ? (12 + j * 6.4) : (24 + j * 13.3); }
   function redOf(id){ var r = store[id] && store[id].r; return (r && r.length) ? r : []; }
-  /* the five A-E lamps: steady, no blink. A tap cycles red -> blue -> orange -> red, with a white check on any picked colour */
+  /* the five A-E lamps: steady. No colour = an empty socket; a tap opens blue / orange / empty */
   var REDC = [
-    { on: '#ff5a4e', off: '#5c1a17', halo: 'rgba(255,72,60,0.42)', edge: 'rgba(255,225,220,.9)', dark: 'rgba(90,20,15,.45)' },
+    null,
     { on: '#5ab8ff', off: '#123f6b', halo: 'rgba(90,180,255,0.45)', edge: 'rgba(228,245,255,.9)', dark: 'rgba(15,45,80,.45)' },
-    { on: '#ff8f2e', off: '#5c3410', halo: 'rgba(255,143,46,0.46)', edge: 'rgba(255,236,216,.92)', dark: 'rgba(80,45,10,.45)' }
+    { on: '#ff8f2e', off: '#5c3410', halo: 'rgba(255,143,46,0.46)', edge: 'rgba(255,236,216,.92)', dark: 'rgba(80,45,10,.45)' },
+    { on: '#7ed957', off: '#2c5c1f', halo: 'rgba(126,217,87,0.46)', edge: 'rgba(238,255,226,.92)', dark: 'rgba(35,70,25,.45)' }
   ];
   function paintRed(b, x, y){
     var rl = redOf(b.id);
     for (var i=0;i<REDN;i++){
       var rx = x + REDX0 + i * REDGAP, ry = y + REDY;
       var st = rl[i] || 0;
-      var c = REDC[st] || REDC[0];
-      var lit = true;   /* the A-E lamps are steady now: no blink, the colour is what you pick */
-      if (lit){
+      var c = REDC[st];
+      if (!c){
+        /* no colour picked: an empty socket, not a red lamp */
+        actx.beginPath(); actx.arc(rx, ry, 5.4, 0, Math.PI * 2);
+        actx.fillStyle = 'rgba(255,255,255,0.40)'; actx.fill();
+        actx.lineWidth = 1.2; actx.strokeStyle = 'rgba(120,100,80,0.38)'; actx.stroke();
+      } else {
         actx.beginPath(); actx.arc(rx, ry, 8.4, 0, Math.PI * 2);
         actx.fillStyle = c.halo; actx.fill();
+        actx.beginPath(); actx.arc(rx, ry, 5.4, 0, Math.PI * 2);
+        actx.fillStyle = c.on; actx.fill();
+        actx.lineWidth = 1.3; actx.strokeStyle = c.edge; actx.stroke();
       }
-      actx.beginPath(); actx.arc(rx, ry, 5.4, 0, Math.PI * 2);
-      actx.fillStyle = lit ? c.on : c.off;
-      actx.fill();
-      actx.lineWidth = 1.3;
-      actx.strokeStyle = lit ? c.edge : c.dark;
-      actx.stroke();
       if (st > 0){
         actx.beginPath();
         actx.moveTo(rx - 3.4, ry + 0.3);
@@ -898,7 +910,7 @@
     var r = store[b.id].r;
     if (!r || !r.length) r = store[b.id].r = [0,0,0,0,0];
     while (r.length < REDN) r.push(0);
-    r[idx] = ((r[idx] || 0) + 1) % 3;
+    r[idx] = ((r[idx] || 0) + 1) % REDC.length;
     save();
     drawCell(bi);
     atlas.needsUpdate = true;
@@ -932,20 +944,23 @@
     actx.fillText(n, x + PLATE/2, y + 46);
     /* one lamp per flat along the bottom edge: blue and blinking when that flat has net */
     var lf = store[b.id] && store[b.id].f ? store[b.id].f : [];
-    var lrad = sm ? 2.7 : 4.4, lhalo = sm ? 4.7 : 7.6;
+    var lrad = sm ? 3.4 : 4.4, lhalo = sm ? 5.4 : 7.6;
     for (var lj=0; lj<nl; lj++){
-      var lx2 = x + lampX(lj, nl), ly2 = y + (sm ? LAMPY16 : LAMPY);
+      /* a 16-port switch shows eight lamps over eight */
+      var lcol = sm ? (lj % 8) : lj;
+      var lx2 = x + (sm ? (15 + lcol * 13) : lampX(lj, nl));
+      var ly2 = y + (sm ? (lj > 7 ? LAMPY16B : LAMPY16) : LAMPY);
       var on = lf[lj] && lf[lj].s === 'net';
       if (on && LAMP_ON){
         actx.beginPath(); actx.arc(lx2, ly2, lhalo, 0, Math.PI * 2);
-        actx.fillStyle = 'rgba(255,110,90,0.45)';
+        actx.fillStyle = 'rgba(32,201,201,0.45)';
         actx.fill();
       }
       actx.beginPath(); actx.arc(lx2, ly2, lrad, 0, Math.PI * 2);
-      actx.fillStyle = on ? (LAMP_ON ? '#ff6b5e' : '#5c1a17') : '#c9b7b2';
+      actx.fillStyle = on ? (LAMP_ON ? '#20c9c9' : '#0d4a4a') : '#c9b7b2';
       actx.fill();
       actx.lineWidth = sm ? 0.9 : 1.2;
-      actx.strokeStyle = (on && LAMP_ON) ? 'rgba(255,232,226,.9)' : 'rgba(110,45,40,.45)';
+      actx.strokeStyle = (on && LAMP_ON) ? 'rgba(220,255,255,.92)' : 'rgba(20,80,80,.45)';
       actx.stroke();
       if (LEDNUM && !sm){
         actx.font = 'bold 12px Tahoma, Arial, sans-serif';
@@ -1274,6 +1289,7 @@
     return Math.sqrt((a.x-b.x)*(a.x-b.x) + (a.y-b.y)*(a.y-b.y));
   }
   function onDown(ev){
+    if (!aepop.contains(ev.target)) closeAE();
     if (curB >= 0 && !panel.contains(ev.target)) document.getElementById('pclose').click();
     if (cpIdx >= 0 && cabPanelEl && cabPanelEl.className === '') closeCablePanel();
     if (cabOn) cabDownB = pickIndex(ev.clientX, ev.clientY);
@@ -1316,7 +1332,7 @@
       cabDownB = -1;
     } else if (pcount === 0 && moved < PAN_START){
       var rl = redLampAt(ev.clientX, ev.clientY);
-      if (rl){ toggleRed(rl.bi, rl.i); }
+      if (rl){ openAE(rl.bi, rl.i, rl.sx, rl.sy); }
       else {
         var pn = plateAt(ev.clientX, ev.clientY);
         if (pn >= 0) openNumEdit(pn); else pick(ev.clientX, ev.clientY);
@@ -1490,13 +1506,15 @@
       var exx = (q[1][0] - q[0][0]) / 2, exy = (q[1][1] - q[0][1]) / 2;
       var eyx = (q[3][0] - q[0][0]) / 2, eyy = (q[3][1] - q[0][1]) / 2;
       var scale = Math.sqrt(exx*exx + exy*exy) * 2 / PLATE;
-      var hitR = Math.max(11 * scale, 12);
+      var hitR = Math.max(11 * scale, 14);
       for (var i=0;i<REDN;i++){
         var u = REDX0 + i * REDGAP, v = REDY;
-        var a = u / PLATE * 2 - 1, bb = 1 - v / PLATE * 2;
+        var a = u / PLATE * 2 - 1, bb = 1 - v / PLATEH * 2;   /* the plate is taller than it is wide */
         var sx = ox + exx * a + eyx * bb, sy = oy + exy * a + eyy * bb;
-        var dx = cx - sx, dy = cy - sy, d = dx*dx + dy*dy;
-        if (d <= hitR * hitR && d < bd){ bd = d; best = { bi: k, i: i }; }
+        var y2 = sy + 15 * scale;                             /* the letter sits just under the lamp */
+        var ddy = cy < sy ? (cy - sy) : (cy > y2 ? (cy - y2) : 0);
+        var dx = cx - sx, d = dx*dx + ddy*ddy;
+        if (d <= hitR * hitR && d < bd){ bd = d; best = { bi: k, i: i, sx: sx, sy: sy }; }
       }
     }
     return best;
@@ -2086,6 +2104,34 @@
     if (hiMesh){ scene.remove(hiMesh); hiMesh.geometry.dispose(); hiMesh = null; }
     selected = null; curB = -1;
   };
+  /* tapping a letter opens a small popup: blue, orange, or back to empty */
+  var aepop = document.getElementById('aepop'), aeB = -1, aeI = -1;
+  function openAE(bi, i, cx, cy){
+    aeB = bi; aeI = i;
+    aepop.className = '';
+    aepop.style.left = '0px'; aepop.style.top = '0px';
+    var w = aepop.offsetWidth, h = aepop.offsetHeight;
+    var x = Math.min(Math.max(8, cx - w / 2), window.innerWidth - w - 8);
+    var y = cy + 16;
+    if (y + h > window.innerHeight - 8) y = Math.max(8, cy - h - 16);
+    aepop.style.left = Math.round(x) + 'px'; aepop.style.top = Math.round(y) + 'px';
+  }
+  function closeAE(){ aepop.className = 'hidden'; aeB = -1; aeI = -1; }
+  function setAE(v){
+    if (aeB < 0) return;
+    var b = D.buildings[aeB];
+    if (!store[b.id]) store[b.id] = { f: [] };
+    var r = store[b.id].r;
+    if (!r || !r.length) r = store[b.id].r = [0,0,0,0,0];
+    while (r.length < REDN) r.push(0);
+    r[aeI] = v;
+    save(); drawCell(aeB); atlas.needsUpdate = true;
+    closeAE();
+  }
+  document.getElementById('aeb').onclick = function(ev){ ev.preventDefault(); ev.stopPropagation(); setAE(1); };
+  document.getElementById('aeo').onclick = function(ev){ ev.preventDefault(); ev.stopPropagation(); setAE(2); };
+  document.getElementById('aee').onclick = function(ev){ ev.preventDefault(); ev.stopPropagation(); setAE(0); };
+
   document.getElementById('reset').onclick = function(){
     defaultView();
   };
