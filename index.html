@@ -782,7 +782,7 @@
   var LEDX = 0, LEDY0 = 96, LEDNUM = false;
   /* a second row of five red lamps under the flat lamps */
   var PLATEH = 136;
-  var LAMPY = 86;
+  var LAMPY = 86, LAMPY16 = 96;   /* 16-port plates have no A-E row, so their lamp row sits lower */
   var REDN = 5, REDY = 100, REDX0 = 15, REDGAP = 22.5, REDLET = ['A','B','C','D','E'];
   var LAMP_ON = true;   /* flat lamps blink between two blue states */
   function ledX(j){ return 24 + j * 13.3; }
@@ -847,19 +847,17 @@
     var any = false;
     for (var i=0; i<D.buildings.length; i++){
       if (lampLit(i)){ drawCell(i); any = true; }
-      else if (hasBlinkRed(i)){ redTickCell(i); any = true; }
     }
     if (any) atlas.needsUpdate = true;
   }, 90);
   function lampCount(b){ return ((NS[b.id] && NS[b.id].sw) === '16p') ? 16 : 7; }
   function lampX(j, n){ return n > 7 ? (12 + j * 6.4) : (24 + j * 13.3); }
   function redOf(id){ var r = store[id] && store[id].r; return (r && r.length) ? r : []; }
-  function hasBlinkRed(bi){ var r = redOf(D.buildings[bi].id); for (var i=0;i<REDN;i++){ if (!r[i]) return true; } return false; }
-  /* the five A-E lamps: red by default (blinking); a tap cycles red -> blue -> yellow, steady, with a white check */
+  /* the five A-E lamps: steady, no blink. A tap cycles red -> blue -> orange -> red, with a white check on any picked colour */
   var REDC = [
     { on: '#ff5a4e', off: '#5c1a17', halo: 'rgba(255,72,60,0.42)', edge: 'rgba(255,225,220,.9)', dark: 'rgba(90,20,15,.45)' },
     { on: '#5ab8ff', off: '#123f6b', halo: 'rgba(90,180,255,0.45)', edge: 'rgba(228,245,255,.9)', dark: 'rgba(15,45,80,.45)' },
-    { on: '#ffd24a', off: '#5c4a10', halo: 'rgba(255,205,60,0.45)', edge: 'rgba(255,250,215,.9)', dark: 'rgba(80,60,10,.45)' }
+    { on: '#ff8f2e', off: '#5c3410', halo: 'rgba(255,143,46,0.46)', edge: 'rgba(255,236,216,.92)', dark: 'rgba(80,45,10,.45)' }
   ];
   function paintRed(b, x, y){
     var rl = redOf(b.id);
@@ -867,7 +865,7 @@
       var rx = x + REDX0 + i * REDGAP, ry = y + REDY;
       var st = rl[i] || 0;
       var c = REDC[st] || REDC[0];
-      var lit = LAMP_ON;   /* every A-E lamp blinks the switch way, whatever its colour */
+      var lit = true;   /* the A-E lamps are steady now: no blink, the colour is what you pick */
       if (lit){
         actx.beginPath(); actx.arc(rx, ry, 8.4, 0, Math.PI * 2);
         actx.fillStyle = c.halo; actx.fill();
@@ -892,20 +890,6 @@
       actx.fillStyle = '#8a1a14';
       actx.fillText(REDLET[i], rx, ry + 15);
     }
-  }
-  /* repaint only the red row, so the blink stays cheap */
-  function redTickCell(bi){
-    var b = D.buildings[bi];
-    if (CROSS[b.id]){ drawCell(bi); return; }
-    var col = bi % COLS, row = Math.floor(bi / COLS);
-    actx.save();
-    actx.translate(col * CELLPX, row * CELLPY);
-    actx.scale(SC, SC);
-    actx.translate(PAD, PAD);
-    actx.fillStyle = STATE_COLOR[stateOf(b.id)];
-    actx.fillRect(9, 91, 102, 33);
-    paintRed(b, 0, 0);
-    actx.restore();
   }
   function toggleRed(bi, idx){
     var b = D.buildings[bi];
@@ -945,12 +929,12 @@
     var n = numOf(b);
     var nl = lampCount(b), sm = nl > 7;
     actx.font = 'bold ' + (sm ? (n.length > 4 ? 20 : (n.length > 2 ? 30 : 36)) : (n.length > 4 ? 26 : (n.length > 2 ? 40 : 52))) + 'px Tahoma, Arial, sans-serif';
-    actx.fillText(n, x + PLATE/2, y + (sm ? 40 : 46));
+    actx.fillText(n, x + PLATE/2, y + 46);
     /* one lamp per flat along the bottom edge: blue and blinking when that flat has net */
     var lf = store[b.id] && store[b.id].f ? store[b.id].f : [];
     var lrad = sm ? 2.7 : 4.4, lhalo = sm ? 4.7 : 7.6;
     for (var lj=0; lj<nl; lj++){
-      var lx2 = x + lampX(lj, nl), ly2 = y + LAMPY;
+      var lx2 = x + lampX(lj, nl), ly2 = y + (sm ? LAMPY16 : LAMPY);
       var on = lf[lj] && lf[lj].s === 'net';
       if (on && LAMP_ON){
         actx.beginPath(); actx.arc(lx2, ly2, lhalo, 0, Math.PI * 2);
@@ -970,7 +954,7 @@
         actx.fillText(ar(lj + 1), lx2, ly2 - 12);
       }
     }
-    paintRed(b, x, y);
+    if (!sm) paintRed(b, x, y);   /* a 16-port switch shows its 16 lamps only: no A-E row */
     if (CROSS[b.id]){
       actx.lineWidth = 20;
       actx.strokeStyle = 'rgba(255,106,0,0.28)';
@@ -1498,6 +1482,7 @@
   function redLampAt(cx, cy){
     var best = null, bd = 1e9;
     for (var k=0;k<D.buildings.length;k++){
+      if (((NS[D.buildings[k].id] && NS[D.buildings[k].id].sw) === '16p')) continue;
       var rect = plateRect(k);
       if (cx < rect.x0 - 6 || cx > rect.x1 + 6 || cy < rect.y0 - 6 || cy > rect.y1 + 6) continue;
       var q = plateQuad(k);
