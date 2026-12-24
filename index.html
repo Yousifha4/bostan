@@ -856,14 +856,20 @@
     LAMP_ON = on;
     var any = false;
     for (var i=0; i<D.buildings.length; i++){
-      if (lampLit(i)){ drawCell(i); any = true; }
+      if (lampLit(i) || redLit(i)){ drawCell(i); any = true; }
     }
     if (any) atlas.needsUpdate = true;
   }, 90);
+  function redLit(bi){
+    var b = D.buildings[bi];
+    var r = store && store[b.id] && store[b.id].r ? store[b.id].r : [];
+    for (var k=0; k<r.length; k++){ if (r[k] > 0) return true; }
+    return false;
+  }
   function lampCount(b){ return ((NS[b.id] && NS[b.id].sw) === '16p') ? 16 : 7; }
   function lampX(j, n){ return n > 7 ? (12 + j * 6.4) : (24 + j * 13.3); }
   function redOf(id){ var r = store[id] && store[id].r; return (r && r.length) ? r : []; }
-  /* the five A-E lamps: steady. No colour = an empty socket; a tap opens blue / orange / empty */
+  /* the five A-E lamps: blink when a colour is picked, an empty socket when none; a tap opens blue / orange / empty */
   var REDC = [
     null,
     { on: '#5ab8ff', off: '#123f6b', halo: 'rgba(90,180,255,0.45)', edge: 'rgba(228,245,255,.9)', dark: 'rgba(15,45,80,.45)' },
@@ -882,11 +888,14 @@
         actx.fillStyle = 'rgba(255,255,255,0.40)'; actx.fill();
         actx.lineWidth = 1.2; actx.strokeStyle = 'rgba(120,100,80,0.38)'; actx.stroke();
       } else {
-        actx.beginPath(); actx.arc(rx, ry, 8.4, 0, Math.PI * 2);
-        actx.fillStyle = c.halo; actx.fill();
+        /* a picked colour blinks with the same beat as the flat lamps */
+        if (LAMP_ON){
+          actx.beginPath(); actx.arc(rx, ry, 8.4, 0, Math.PI * 2);
+          actx.fillStyle = c.halo; actx.fill();
+        }
         actx.beginPath(); actx.arc(rx, ry, 5.4, 0, Math.PI * 2);
-        actx.fillStyle = c.on; actx.fill();
-        actx.lineWidth = 1.3; actx.strokeStyle = c.edge; actx.stroke();
+        actx.fillStyle = LAMP_ON ? c.on : c.off; actx.fill();
+        actx.lineWidth = 1.3; actx.strokeStyle = LAMP_ON ? c.edge : c.dark; actx.stroke();
       }
       if (st > 0){
         actx.beginPath();
