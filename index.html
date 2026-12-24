@@ -845,7 +845,8 @@
   function lampLit(bi){
     var b = D.buildings[bi];
     var f = store && store[b.id] && store[b.id].f ? store[b.id].f : [];
-    for (var k=0; k<7; k++){ if (f[k] && f[k].s === 'net') return true; }
+    var n = lampCount(b);
+    for (var k=0; k<n; k++){ if (f[k] && f[k].s === 'net') return true; }
     return false;
   }
   var LAMP_T = 0, LAMP_TIMER = 0;
@@ -951,17 +952,36 @@
       var lx2 = x + (sm ? (15 + lcol * 13) : lampX(lj, nl));
       var ly2 = y + (sm ? (lj > 7 ? LAMPY16B : LAMPY16) : LAMPY);
       var on = lf[lj] && lf[lj].s === 'net';
-      if (on && LAMP_ON){
-        actx.beginPath(); actx.arc(lx2, ly2, lhalo, 0, Math.PI * 2);
-        actx.fillStyle = 'rgba(32,201,201,0.45)';
+      var letRow = sm && lj > 7;                      /* the second row of a 16-port plate: lettered A-H */
+      var lc = letRow ? REDC[redOf(b.id)[lcol] || 0] : null;
+      if (lc){
+        /* a lettered port with a colour on it: blinks blue / orange, same beat as the switch lamps */
+        if (LAMP_ON){
+          actx.beginPath(); actx.arc(lx2, ly2, lhalo, 0, Math.PI * 2);
+          actx.fillStyle = lc.halo; actx.fill();
+        }
+        actx.beginPath(); actx.arc(lx2, ly2, lrad, 0, Math.PI * 2);
+        actx.fillStyle = LAMP_ON ? lc.on : lc.off; actx.fill();
+        actx.lineWidth = 0.9; actx.strokeStyle = LAMP_ON ? lc.edge : lc.dark; actx.stroke();
+      } else {
+        if (on && LAMP_ON){
+          actx.beginPath(); actx.arc(lx2, ly2, lhalo, 0, Math.PI * 2);
+          actx.fillStyle = 'rgba(32,201,201,0.45)';
+          actx.fill();
+        }
+        actx.beginPath(); actx.arc(lx2, ly2, lrad, 0, Math.PI * 2);
+        actx.fillStyle = on ? (LAMP_ON ? '#20c9c9' : '#0d4a4a') : '#c9b7b2';
         actx.fill();
+        actx.lineWidth = sm ? 0.9 : 1.2;
+        actx.strokeStyle = (on && LAMP_ON) ? 'rgba(220,255,255,.92)' : 'rgba(20,80,80,.45)';
+        actx.stroke();
       }
-      actx.beginPath(); actx.arc(lx2, ly2, lrad, 0, Math.PI * 2);
-      actx.fillStyle = on ? (LAMP_ON ? '#20c9c9' : '#0d4a4a') : '#c9b7b2';
-      actx.fill();
-      actx.lineWidth = sm ? 0.9 : 1.2;
-      actx.strokeStyle = (on && LAMP_ON) ? 'rgba(220,255,255,.92)' : 'rgba(20,80,80,.45)';
-      actx.stroke();
+      if (letRow){
+        actx.font = 'bold 13px Tahoma, Arial, sans-serif';
+        actx.textAlign = 'center'; actx.textBaseline = 'middle';
+        actx.fillStyle = '#8a1a14';
+        actx.fillText(String.fromCharCode(65 + lcol), lx2, ly2 + 14);
+      }
       if (LEDNUM && !sm){
         actx.font = 'bold 12px Tahoma, Arial, sans-serif';
         actx.textAlign = 'center'; actx.textBaseline = 'middle';
@@ -1498,7 +1518,7 @@
   function redLampAt(cx, cy){
     var best = null, bd = 1e9;
     for (var k=0;k<D.buildings.length;k++){
-      if (((NS[D.buildings[k].id] && NS[D.buildings[k].id].sw) === '16p')) continue;
+      var smp = ((NS[D.buildings[k].id] && NS[D.buildings[k].id].sw) === '16p');
       var rect = plateRect(k);
       if (cx < rect.x0 - 6 || cx > rect.x1 + 6 || cy < rect.y0 - 6 || cy > rect.y1 + 6) continue;
       var q = plateQuad(k);
@@ -1507,11 +1527,12 @@
       var eyx = (q[3][0] - q[0][0]) / 2, eyy = (q[3][1] - q[0][1]) / 2;
       var scale = Math.sqrt(exx*exx + exy*exy) * 2 / PLATE;
       var hitR = Math.max(11 * scale, 14);
-      for (var i=0;i<REDN;i++){
-        var u = REDX0 + i * REDGAP, v = REDY;
+      var cnt = smp ? 8 : REDN;
+      for (var i=0;i<cnt;i++){
+        var u = smp ? (15 + i * 13) : (REDX0 + i * REDGAP), v = smp ? LAMPY16B : REDY;
         var a = u / PLATE * 2 - 1, bb = 1 - v / PLATEH * 2;   /* the plate is taller than it is wide */
         var sx = ox + exx * a + eyx * bb, sy = oy + exy * a + eyy * bb;
-        var y2 = sy + 15 * scale;                             /* the letter sits just under the lamp */
+        var y2 = sy + (smp ? 13 : 15) * scale;                /* the letter sits just under the lamp */
         var ddy = cy < sy ? (cy - sy) : (cy > y2 ? (cy - y2) : 0);
         var dx = cx - sx, d = dx*dx + ddy*ddy;
         if (d <= hitR * hitR && d < bd){ bd = d; best = { bi: k, i: i, sx: sx, sy: sy }; }
@@ -2123,7 +2144,8 @@
     if (!store[b.id]) store[b.id] = { f: [] };
     var r = store[b.id].r;
     if (!r || !r.length) r = store[b.id].r = [0,0,0,0,0];
-    while (r.length < REDN) r.push(0);
+    var need = ((NS[b.id] && NS[b.id].sw) === '16p') ? 8 : REDN;
+    while (r.length < need) r.push(0);
     r[aeI] = v;
     save(); drawCell(aeB); atlas.needsUpdate = true;
     closeAE();
